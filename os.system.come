@@ -1,0 +1,1086 @@
+func os_info() {
+    return {
+        name: "Windows",
+        version: system("ver"),
+        arch: get_env("PROCESSOR_ARCHITECTURE"),
+        build: get_reg("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "CurrentBuild"),
+        computer_name: get_env("COMPUTERNAME"),
+        user_name: get_env("USERNAME"),
+        processor_count: to_number(get_env("NUMBER_OF_PROCESSORS")),
+        total_memory_mb: get_total_memory_mb(),
+        available_memory_mb: get_available_memory_mb(),
+        system_dir: get_env("SYSTEMROOT") + "\\System32",
+        windows_dir: get_env("SYSTEMROOT"),
+        temp_dir: get_env("TEMP"),
+        home_dir: get_env("USERPROFILE"),
+        current_dir: get_current_dir()
+    }
+}
+
+func get_env(name) {
+    result = system("cmd /c echo %" + name + "%")
+    result = trim(result)
+    result = replace(result, "\"", "")
+    if result == "%" + name + "%" {
+        return ""
+    }
+    return result
+}
+
+func set_env(name, value) {
+    system("setx " + name + " \"" + value + "\"")
+    return "ok"
+}
+
+func get_reg(key, value_name) {
+    cmd = "reg query \"" + key + "\" /v " + value_name + " 2>nul"
+    result = system(cmd)
+    result = replace(result, "\r", "")
+    lines = split(result, "\n")
+    for line in lines {
+        line = trim(line)
+        if contains(line, value_name) {
+            parts = split(line, "    ")
+            if len(parts) >= 3 {
+                return trim(parts[2])
+            }
+            parts = split(line, " ")
+            if len(parts) >= 3 {
+                return trim(parts[2])
+            }
+        }
+    }
+    return ""
+}
+
+func set_reg(key, value_name, value, type) {
+    if type == "" {
+        type = "REG_SZ"
+    }
+    cmd = "reg add \"" + key + "\" /v " + value_name + " /t " + type + " /d \"" + value + "\" /f"
+    system(cmd)
+    return "ok"
+}
+
+func delete_reg(key, value_name) {
+    cmd = "reg delete \"" + key + "\" /v " + value_name + " /f"
+    system(cmd)
+    return "ok"
+}
+
+func get_total_memory_mb() {
+    result = system("wmic ComputerSystem get TotalPhysicalMemory /value 2>nul")
+    result = replace(result, "\r", "")
+    lines = split(result, "\n")
+    for line in lines {
+        line = trim(line)
+        if starts_with(line, "TotalPhysicalMemory=") {
+            val = replace(line, "TotalPhysicalMemory=", "")
+            val = trim(val)
+            return to_number(val) / 1024 / 1024
+        }
+    }
+    return 0
+}
+
+func get_available_memory_mb() {
+    result = system("wmic OS get FreePhysicalMemory /value 2>nul")
+    result = replace(result, "\r", "")
+    lines = split(result, "\n")
+    for line in lines {
+        line = trim(line)
+        if starts_with(line, "FreePhysicalMemory=") {
+            val = replace(line, "FreePhysicalMemory=", "")
+            val = trim(val)
+            return to_number(val) / 1024
+        }
+    }
+    return 0
+}
+
+func get_current_dir() {
+    result = system("cd")
+    return trim(result)
+}
+
+func set_current_dir(path) {
+    system("cd /d \"" + path + "\"")
+    return "ok"
+}
+
+func list_dir(path) {
+    if path == "" {
+        path = "."
+    }
+    result = system("dir /b \"" + path + "\" 2>nul")
+    if result == "" {
+        return []
+    }
+    lines = split(trim(result), "\n")
+    return lines
+}
+
+func list_dir_full(path) {
+    if path == "" {
+        path = "."
+    }
+    result = system("dir /b /a \"" + path + "\" 2>nul")
+    if result == "" {
+        return []
+    }
+    lines = split(trim(result), "\n")
+    files = []
+    for line in lines {
+        full = path + "\\" + line
+        files = push(files, full)
+    }
+    return files
+}
+
+func make_dir(path) {
+    system("mkdir \"" + path + "\" 2>nul")
+    return "ok"
+}
+
+func remove_dir(path, recursive) {
+    if recursive == "true" || recursive == true {
+        system("rmdir /s /q \"" + path + "\" 2>nul")
+    } else {
+        system("rmdir \"" + path + "\" 2>nul")
+    }
+    return "ok"
+}
+
+func copy_file(src, dest, overwrite) {
+    if overwrite == "true" || overwrite == true {
+        system("copy /y \"" + src + "\" \"" + dest + "\" 2>nul")
+    } else {
+        system("copy \"" + src + "\" \"" + dest + "\" 2>nul")
+    }
+    return "ok"
+}
+
+func move_file(src, dest) {
+    system("move /y \"" + src + "\" \"" + dest + "\" 2>nul")
+    return "ok"
+}
+
+func delete_file(path) {
+    system("del /f /q \"" + path + "\" 2>nul")
+    return "ok"
+}
+
+func file_exists(path) {
+    result = system("if exist \"" + path + "\" echo exist")
+    return contains(trim(result), "exist")
+}
+
+func get_file_size(path) {
+    result = system("powershell -command (Get-Item -LiteralPath '" + path + "').Length 2>nul")
+    result = trim(result)
+    if result != "" {
+        return to_number(result)
+    }
+    return 0
+}
+
+func get_file_time(path) {
+    result = system("for %I in (\"" + path + "\") do @echo %~tI 2>nul")
+    return trim(result)
+}
+
+func read_text_file(path) {
+    return read_file(path)
+}
+
+func write_text_file(path, content) {
+    write_file(path, content)
+    return "ok"
+}
+
+func append_text_file(path, content) {
+    existing = ""
+    if file_exists(path) == "true" {
+        existing = read_file(path)
+    }
+    write_file(path, existing + content)
+    return "ok"
+}
+
+func run_command(cmd, wait) {
+    if wait == "false" || wait == false {
+        run "cmd", "/c", "start", "/b", cmd
+    } else {
+        return system(cmd)
+    }
+    return ""
+}
+
+func run_program(program, args, wait) {
+    cmd = program
+    for arg in args {
+        cmd = cmd + " \"" + arg + "\""
+    }
+    return run_command(cmd, wait)
+}
+
+func run_elevated(cmd) {
+    ps_cmd = "Start-Process cmd -ArgumentList '/c " + replace(cmd, "\"", "\\\"") + "' -Verb RunAs"
+    run "powershell", "-Command", ps_cmd
+    return "ok"
+}
+
+func get_process_list() {
+    result = system("tasklist /fo csv /nh 2>nul")
+    result = replace(result, "\r", "")
+    if result == "" {
+        return []
+    }
+    lines = split(trim(result), "\n")
+    processes = []
+    for line in lines {
+        line = replace(line, "\"", "")
+        parts = split(line, ",")
+        if len(parts) >= 5 {
+            proc = { name: trim(parts[0]), pid: trim(parts[1]), session: trim(parts[2]), mem_kb: trim(parts[3]), status: trim(parts[4]) }
+            push(processes, proc)
+        }
+    }
+    return processes
+}
+
+func kill_process(pid_or_name) {
+    if to_number(pid_or_name) > 0 {
+        system("taskkill /f /pid " + pid_or_name + " 2>nul")
+    } else {
+        system("taskkill /f /im " + pid_or_name + " 2>nul")
+    }
+    return "ok"
+}
+
+func get_process_info(pid) {
+    result = system("tasklist /fi \"PID eq " + pid + "\" /fo csv /nh 2>nul")
+    result = replace(result, "\"", "")
+    parts = split(trim(result), ",")
+    if len(parts) >= 5 {
+        return { name: parts[0], pid: parts[1], session: parts[2], mem_kb: parts[3], status: parts[4] }
+    }
+    return null
+}
+
+func start_service(name) {
+    system("net start " + name + " 2>nul")
+    return "ok"
+}
+
+func stop_service(name) {
+    system("net stop " + name + " 2>nul")
+    return "ok"
+}
+
+func restart_service(name) {
+    stop_service(name)
+    sleep(1000)
+    start_service(name)
+    return "ok"
+}
+
+func get_service_status(name) {
+    result = system("sc query " + name + " 2>nul")
+    if contains(result, "RUNNING") {
+        return "running"
+    } else if contains(result, "STOPPED") {
+        return "stopped"
+    } else if contains(result, "PAUSED") {
+        return "paused"
+    }
+    return "unknown"
+}
+
+func list_services() {
+    result = system("sc query state= all 2>nul")
+    lines = split(result, "\n")
+    services = []
+    current = { name: "", display_name: "", status: "" }
+    for line in lines {
+        line = trim(line)
+        if starts_with(line, "SERVICE_NAME:") {
+            if current.name != "" {
+                push(services, current)
+            }
+            current = { name: replace(line, "SERVICE_NAME:", ""), display_name: "", status: "" }
+        } else if starts_with(line, "DISPLAY_NAME:") {
+            current = { name: current.name, display_name: replace(line, "DISPLAY_NAME:", ""), status: current.status }
+        } else if starts_with(line, "STATE") {
+            st = "other"
+            if contains(line, "RUNNING") {
+                st = "running"
+            } else if contains(line, "STOPPED") {
+                st = "stopped"
+            }
+            current = { name: current.name, display_name: current.display_name, status: st }
+        }
+    }
+    if current.name != "" {
+        push(services, current)
+    }
+    return services
+}
+
+func get_ip_config() {
+    result = system("ipconfig /all 2>nul")
+    return result
+}
+
+func get_network_adapters() {
+    result = system("wmic nicconfig where IPEnabled=true get Description,IPAddress,MACAddress,DHCPEnabled /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    adapters = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 5 {
+                adapter = { description: trim(parts[1]), ip: trim(parts[2]), mac: trim(parts[3]), dhcp: trim(parts[4]) }
+                push(adapters, adapter)
+            }
+        }
+        i = i + 1
+    }
+    return adapters
+}
+
+func ping(host, count) {
+    if count == "" || count == 0 {
+        count = 4
+    }
+    result = system("ping -n " + to_string(count) + " " + host + " 2>nul")
+    return result
+}
+
+func get_dns_servers() {
+    result = system("ipconfig /all 2>nul | findstr /i \"DNS Servers\"")
+    lines = split(result, "\n")
+    servers = []
+    for line in lines {
+        line = trim(line)
+        if contains(line, ":") {
+            parts = split(line, ":")
+            if len(parts) >= 2 {
+                push(servers, trim(parts[1]))
+            }
+        }
+    }
+    return servers
+}
+
+func flush_dns() {
+    system("ipconfig /flushdns 2>nul")
+    return "ok"
+}
+
+func get_windows_version() {
+    result = system("wmic os get Caption,Version,BuildNumber /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 4 {
+                return { caption: trim(parts[1]), version: trim(parts[2]), build: trim(parts[3]) }
+            }
+        }
+        i = i + 1
+    }
+    return {}
+}
+
+func get_installed_programs() {
+    result = system("wmic product get Name,Version,InstallDate /format:csv 2>nul")
+    lines = split(result, "\n")
+    programs = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 4 {
+                prog = { name: trim(parts[1]), version: trim(parts[2]), install_date: trim(parts[3]) }
+                push(programs, prog)
+            }
+        }
+        i = i + 1
+    }
+    return programs
+}
+
+func uninstall_program(name) {
+    result = system("wmic product where \"Name='" + name + "'\" call uninstall 2>nul")
+    return result
+}
+
+func get_startup_programs() {
+    result = system("wmic startup get Caption,Command,Location /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    items = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 4 {
+                item = { name: trim(parts[1]), command: trim(parts[2]), location: trim(parts[3]) }
+                push(items, item)
+            }
+        }
+        i = i + 1
+    }
+    return items
+}
+
+func add_startup_program(name, command) {
+    key = "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+    set_reg(key, name, command, "")
+    return "ok"
+}
+
+func remove_startup_program(name) {
+    key = "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+    delete_reg(key, name)
+    return "ok"
+}
+
+func get_drives() {
+    result = system("wmic logicaldisk get DeviceID,FileSystem,Size,FreeSpace,VolumeName /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    drives = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 6 {
+                drive = { letter: trim(parts[1]), filesystem: trim(parts[2]), size: to_number(trim(parts[3])), free: to_number(trim(parts[4])), label: trim(parts[5]) }
+                push(drives, drive)
+            }
+        }
+        i = i + 1
+    }
+    return drives
+}
+
+func get_drive_space(letter) {
+    drives = get_drives()
+    for drive in drives {
+        if to_upper(drive.letter) == to_upper(letter) + ":" {
+            return drive
+        }
+    }
+    return null
+}
+
+func get_cpu_info() {
+    result = system("wmic cpu get Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 5 {
+                return { name: trim(parts[1]), cores: to_number(trim(parts[2])), threads: to_number(trim(parts[3])), max_mhz: to_number(trim(parts[4])) }
+            }
+        }
+        i = i + 1
+    }
+    return {}
+}
+
+func get_gpu_info() {
+    result = system("wmic path win32_VideoController get Name,AdapterRAM,DriverVersion /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    gpus = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 4 {
+                gpu = { name: trim(parts[1]), vram: to_number(trim(parts[2])), driver: trim(parts[3]) }
+                push(gpus, gpu)
+            }
+        }
+        i = i + 1
+    }
+    return gpus
+}
+
+func get_monitor_info() {
+    result = system("wmic desktopmonitor get ScreenWidth,ScreenHeight /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    monitors = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 3 {
+                mon = { width: to_number(trim(parts[1])), height: to_number(trim(parts[2])) }
+                push(monitors, mon)
+            }
+        }
+        i = i + 1
+    }
+    return monitors
+}
+
+func get_power_status() {
+    result = system("powercfg /getactivescheme 2>nul")
+    scheme = trim(replace(result, "Active Power Scheme: ", ""))
+    result = system("powercfg /query " + scheme + " 2>nul | findstr /i \"ACDC\" | head -1")
+    return { scheme: scheme, details: trim(result) }
+}
+
+func hibernate() {
+    system("shutdown /h 2>nul")
+    return "ok"
+}
+
+func sleep_mode() {
+    system("rundll32.exe powrprof.dll,SetSuspendState 0,1,0 2>nul")
+    return "ok"
+}
+
+func shutdown(force, seconds) {
+    cmd = "shutdown /s"
+    if force == "true" || force == true {
+        cmd = cmd + " /f"
+    }
+    if seconds != "" && to_number(seconds) > 0 {
+        cmd = cmd + " /t " + to_string(seconds)
+    }
+    system(cmd + " 2>nul")
+    return "ok"
+}
+
+func reboot(force, seconds) {
+    cmd = "shutdown /r"
+    if force == "true" || force == true {
+        cmd = cmd + " /f"
+    }
+    if seconds != "" && to_number(seconds) > 0 {
+        cmd = cmd + " /t " + to_string(seconds)
+    }
+    system(cmd + " 2>nul")
+    return "ok"
+}
+
+func logoff() {
+    system("shutdown /l 2>nul")
+    return "ok"
+}
+
+func lock_workstation() {
+    run "rundll32.exe", "user32.dll,LockWorkStation"
+    return "ok"
+}
+
+func get_screen_resolution() {
+    monitors = get_monitor_info()
+    if len(monitors) > 0 {
+        return monitors[0]
+    }
+    return { width: 0, height: 0 }
+}
+
+func set_screen_resolution(width, height) {
+    ps = "Add-Type -TypeDefinition \"using System; using System.Runtime.InteropServices; public class Res \{ [DllImport(\\\"user32.dll\\\")] public static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags); [StructLayout(LayoutKind.Sequential)] public struct DEVMODE \{ [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName; public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra; public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName; public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight; public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent; public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight; \} \}\" -Language CSharp; $dev = New-Object Res.DEVMODE; $dev.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dev); $dev.dmPelsWidth = " + to_string(width) + "; $dev.dmPelsHeight = " + to_string(height) + "; $dev.dmFields = 0x80000 | 0x100000; [Res]::ChangeDisplaySettings([ref]$dev, 0)"
+    run "powershell", "-Command", ps
+    return "ok"
+}
+
+func get_clipboard() {
+    result = system("powershell -command Get-Clipboard 2>nul")
+    return trim(result)
+}
+
+func set_clipboard(text) {
+    escaped = replace(text, "'", "''")
+    run "powershell", "-command", "Set-Clipboard -Value '" + escaped + "'"
+    return "ok"
+}
+
+func get_special_folder(folder) {
+    if folder == "desktop" {
+        result = system("powershell -command [Environment]::GetFolderPath('DESKTOP') 2>nul")
+        return trim(result)
+    } else if folder == "documents" {
+        result = system("powershell -command [Environment]::GetFolderPath('PERSONAL') 2>nul")
+        return trim(result)
+    } else if folder == "downloads" {
+        result = system("powershell -command (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders').'\{374DE290-123F-4565-9164-39C4925E467B\}' 2>nul")
+        return trim(result)
+    } else if folder == "music" {
+        result = system("powershell -command [Environment]::GetFolderPath('MYMUSIC') 2>nul")
+        return trim(result)
+    } else if folder == "pictures" {
+        result = system("powershell -command [Environment]::GetFolderPath('MYPICTURES') 2>nul")
+        return trim(result)
+    } else if folder == "videos" {
+        result = system("powershell -command [Environment]::GetFolderPath('MYVIDEO') 2>nul")
+        return trim(result)
+    } else if folder == "appdata" {
+        result = system("powershell -command [Environment]::GetFolderPath('ApplicationData') 2>nul")
+        return trim(result)
+    } else if folder == "localappdata" {
+        result = system("powershell -command [Environment]::GetFolderPath('LocalApplicationData') 2>nul")
+        return trim(result)
+    } else if folder == "programs" {
+        result = system("powershell -command [Environment]::GetFolderPath('PROGRAMS') 2>nul")
+        return trim(result)
+    } else if folder == "startmenu" {
+        result = system("powershell -command [Environment]::GetFolderPath('STARTMENU') 2>nul")
+        return trim(result)
+    } else if folder == "startup" {
+        result = system("powershell -command [Environment]::GetFolderPath('STARTUP') 2>nul")
+        return trim(result)
+    } else if folder == "templates" {
+        result = system("powershell -command [Environment]::GetFolderPath('TEMPLATES') 2>nul")
+        return trim(result)
+    } else if folder == "fonts" {
+        result = system("powershell -command [Environment]::GetFolderPath('FONTS') 2>nul")
+        return trim(result)
+    } else if folder == "cache" {
+        result = system("powershell -command [Environment]::GetFolderPath('InternetCache') 2>nul")
+        return trim(result)
+    }
+    return ""
+}
+
+func create_shortcut(target, shortcut_path, arguments, description, icon_path, icon_index, working_dir) {
+    ps = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('" + replace(shortcut_path, "'", "''") + "'); $s.TargetPath = '" + replace(target, "'", "''") + "'"
+    if arguments != "" {
+        ps = ps + "; $s.Arguments = '" + replace(arguments, "'", "''") + "'"
+    }
+    if description != "" {
+        ps = ps + "; $s.Description = '" + replace(description, "'", "''") + "'"
+    }
+    if icon_path != "" {
+        ps = ps + "; $s.IconLocation = '" + replace(icon_path, "'", "''") + ", " + to_string(icon_index) + "'"
+    }
+    if working_dir != "" {
+        ps = ps + "; $s.WorkingDirectory = '" + replace(working_dir, "'", "''") + "'"
+    }
+    ps = ps + "; $s.Save()"
+    run "powershell", "-Command", ps
+    return "ok"
+}
+
+func get_file_version(path) {
+    result = system("powershell -command (Get-Item '" + replace(path, "'", "''") + "').VersionInfo.FileVersion 2>nul")
+    return trim(result)
+}
+
+func get_file_properties(path) {
+    result = system("powershell -command $f = Get-Item '" + replace(path, "'", "''") + "'; $f ^| Select-Object Name, FullName, Length, CreationTime, LastWriteTime, LastAccessTime, Attributes, IsReadOnly, Extension ^| ConvertTo-Json 2>nul")
+    return parse_json(result)
+}
+
+func open_with_default_app(path) {
+    run "cmd", "/c", "start", "\"\"", "\"" + path + "\""
+    return "ok"
+}
+
+func open_folder(path) {
+    run "explorer", path
+    return "ok"
+}
+
+func open_cmd(path) {
+    if path == "" {
+        path = get_current_dir()
+    }
+    run "cmd", "/k", "cd /d \"" + path + "\""
+    return "ok"
+}
+
+func open_powershell(path) {
+    if path == "" {
+        path = get_current_dir()
+    }
+    run "powershell", "-NoExit", "-Command", "cd '" + path + "'"
+    return "ok"
+}
+
+func get_windows_features() {
+    result = system("dism /online /get-features /format:table 2>nul")
+    lines = split(result, "\n")
+    features = []
+    for line in lines {
+        line = trim(line)
+        if contains(line, "|") && starts_with(line, "---") == "false" {
+            parts = split(line, "|")
+            if len(parts) >= 3 {
+                feat = { name: trim(parts[0]), state: trim(parts[1]) }
+                push(features, feat)
+            }
+        }
+    }
+    return features
+}
+
+func enable_windows_feature(name) {
+    system("dism /online /enable-feature /featurename:" + name + " /all /norestart 2>nul")
+    return "ok"
+}
+
+func disable_windows_feature(name) {
+    system("dism /online /disable-feature /featurename:" + name + " /norestart 2>nul")
+    return "ok"
+}
+
+func get_hotfixes() {
+    result = system("wmic qfe get HotFixID,InstalledBy,InstalledOn /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    hotfixes = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            if len(parts) >= 4 {
+                hf = { id: trim(parts[1]), installed_by: trim(parts[2]), installed_on: trim(parts[3]) }
+                push(hotfixes, hf)
+            }
+        }
+        i = i + 1
+    }
+    return hotfixes
+}
+
+func get_environment_variables() {
+    result = system("set 2>nul")
+    lines = split(result, "\n")
+    env = { }
+    for line in lines {
+        line = trim(line)
+        if contains(line, "=") {
+            parts = split(line, "=")
+            if len(parts) >= 2 {
+                key = parts[0]
+                val = join(slice(parts, 1, len(parts)), "=")
+                env[key] = val
+            }
+        }
+    }
+    return env
+}
+
+func expand_env_string(str) {
+    result = system("cmd /c echo " + str + " 2>nul")
+    return trim(result)
+}
+
+func is_admin() {
+    result = system("net session 2>nul")
+    if result == "" {
+        return "true"
+    }
+    return "false"
+}
+
+func run_as_admin(cmd) {
+    ps = "Start-Process cmd -ArgumentList '/c " + replace(cmd, "\"", "\\\"") + "' -Verb RunAs -Wait"
+    run "powershell", "-Command", ps
+    return "ok"
+}
+
+func get_uptime() {
+    result = system("wmic os get LastBootUpTime /value 2>nul")
+    lines = split(result, "\n")
+    for line in lines {
+        if contains(line, "LastBootUpTime=") {
+            val = replace(line, "LastBootUpTime=", "")
+            val = trim(val)
+            return val
+        }
+    }
+    return ""
+}
+
+func get_time_zone() {
+    result = system("tzutil /g 2>nul")
+    return trim(result)
+}
+
+func set_time_zone(tz) {
+    system("tzutil /s \"" + tz + "\" 2>nul")
+    return "ok"
+}
+
+func list_time_zones() {
+    result = system("tzutil /l 2>nul")
+    lines = split(result, "\n")
+    zones = []
+    i = 0
+    while i < len(lines) - 1 {
+        zones = push(zones, { name: trim(lines[i]), id: trim(lines[i + 1]) })
+        i = i + 2
+    }
+    return zones
+}
+
+func get_locale() {
+    result = system("powershell -command Get-WinSystemLocale 2>nul")
+    return trim(result)
+}
+
+func set_locale(locale) {
+    system("powershell -command Set-WinSystemLocale -SystemLocale " + locale + " 2>nul")
+    return "ok"
+}
+
+func get_keyboard_layouts() {
+    result = system("powershell -command Get-WinUserLanguageList ^| Select-Object LanguageTag, InputMethodTips 2>nul")
+    return result
+}
+
+func add_keyboard_layout(layout) {
+    system("powershell -command $list = Get-WinUserLanguageList; $list.Add('" + layout + "'); Set-WinUserLanguageList $list -Force 2>nul")
+    return "ok"
+}
+
+func remove_keyboard_layout(layout) {
+    system("powershell -command $list = Get-WinUserLanguageList; $list = $list ^| Where-Object \{ $_.LanguageTag -ne '" + layout + "' \}; Set-WinUserLanguageList $list -Force 2>nul")
+    return "ok"
+}
+
+func get_windows_defender_status() {
+    result = system("powershell -command Get-MpComputerStatus ^| Select-Object AntivirusEnabled, RealTimeProtectionEnabled, AntispywareEnabled 2>nul")
+    return parse_json(result)
+}
+
+func scan_windows_defender(path) {
+    if path == "" {
+        path = "-ScanType QuickScan"
+    } else {
+        path = "-ScanType CustomScan -File \"" + path + "\""
+    }
+    system("powershell -command Start-MpScan " + path + " 2>nul")
+    return "ok"
+}
+
+func get_firewall_status() {
+    result = system("netsh advfirewall show allprofiles state 2>nul")
+    return result
+}
+
+func enable_firewall(profile) {
+    if profile == "" {
+        profile = "allprofiles"
+    }
+    system("netsh advfirewall set " + profile + " state on 2>nul")
+    return "ok"
+}
+
+func disable_firewall(profile) {
+    if profile == "" {
+        profile = "allprofiles"
+    }
+    system("netsh advfirewall set " + profile + " state off 2>nul")
+    return "ok"
+}
+
+func add_firewall_rule(name, direction, action, protocol, local_port, remote_port, program) {
+    cmd = "netsh advfirewall firewall add rule name=\"" + name + "\" dir=" + direction + " action=" + action
+    if protocol != "" {
+        cmd = cmd + " protocol=" + protocol
+    }
+    if local_port != "" {
+        cmd = cmd + " localport=" + local_port
+    }
+    if remote_port != "" {
+        cmd = cmd + " remoteport=" + remote_port
+    }
+    if program != "" {
+        cmd = cmd + " program=\"" + program + "\""
+    }
+    system(cmd + " 2>nul")
+    return "ok"
+}
+
+func delete_firewall_rule(name) {
+    system("netsh advfirewall firewall delete rule name=\"" + name + "\" 2>nul")
+    return "ok"
+}
+
+func get_scheduled_tasks() {
+    result = system("schtasks /query /fo csv /nh 2>nul")
+    lines = split(result, "\n")
+    tasks = []
+    for line in lines {
+        line = replace(line, "\"", "")
+        parts = split(line, ",")
+        if len(parts) >= 4 {
+            task = { name: parts[0], next_run: parts[1], status: parts[2], logon_mode: parts[3] }
+            push(tasks, task)
+        }
+    }
+    return tasks
+}
+
+func create_scheduled_task(name, program, arguments, schedule_type, start_time, days) {
+    cmd = "schtasks /create /tn \"" + name + "\" /tr \"" + program + " " + arguments + "\" /sc " + schedule_type
+    if start_time != "" {
+        cmd = cmd + " /st " + start_time
+    }
+    if days != "" {
+        cmd = cmd + " /d " + days
+    }
+    cmd = cmd + " /f 2>nul"
+    system(cmd)
+    return "ok"
+}
+
+func delete_scheduled_task(name) {
+    system("schtasks /delete /tn \"" + name + "\" /f 2>nul")
+    return "ok"
+}
+
+func run_scheduled_task(name) {
+    system("schtasks /run /tn \"" + name + "\" 2>nul")
+    return "ok"
+}
+
+func end_scheduled_task(name) {
+    system("schtasks /end /tn \"" + name + "\" 2>nul")
+    return "ok"
+}
+
+func get_windows_update_status() {
+    result = system("powershell -command (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0').Updates.Count 2>nul")
+    return trim(result)
+}
+
+func install_windows_updates() {
+    system("powershell -command $session = New-Object -ComObject Microsoft.Update.Session; $searcher = $session.CreateUpdateSearcher(); $results = $searcher.Search('IsInstalled=0'); $downloader = $session.CreateUpdateDownloader(); $downloader.Updates = $results.Updates; $downloader.Download(); $installer = $session.CreateUpdateInstaller(); $installer.Updates = $results.Updates; $installer.Install() 2>nul")
+    return "ok"
+}
+
+func get_event_logs(log_name, count) {
+    if count == "" || count == 0 {
+        count = 50
+    }
+    result = system("wevtutil qe " + log_name + " /c:" + to_string(count) + " /rd:true /f:text 2>nul")
+    return result
+}
+
+func clear_event_log(log_name) {
+    system("wevtutil cl " + log_name + " 2>nul")
+    return "ok"
+}
+
+func get_system_logs(count) {
+    return get_event_logs("System", count)
+}
+
+func get_application_logs(count) {
+    return get_event_logs("Application", count)
+}
+
+func get_security_logs(count) {
+    return get_event_logs("Security", count)
+}
+
+func write_event_log(log_name, source, event_id, level, message) {
+    ps = "Write-EventLog -LogName " + log_name + " -Source " + source + " -EventId " + to_string(event_id) + " -EntryType " + level + " -Message \"" + replace(message, "\"", "\\\"") + "\""
+    run "powershell", "-Command", ps
+    return "ok"
+}
+
+func create_event_source(source, log_name) {
+    ps = "New-EventLog -LogName " + log_name + " -Source " + source
+    run "powershell", "-Command", ps
+    return "ok"
+}
+
+func get_wmi(class, properties) {
+    if properties == "" {
+        properties = "*"
+    }
+    result = system("wmic " + class + " get " + properties + " /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    if len(lines) < 2 {
+        return []
+    }
+    headers = split(trim(lines[0]), ",")
+    items = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            item = { }
+            j = 0
+            while j < len(headers) && j < len(parts) {
+                item[trim(headers[j])] = trim(parts[j])
+                j = j + 1
+            }
+            push(items, item)
+        }
+        i = i + 1
+    }
+    return items
+}
+
+func wmi_query(query) {
+    result = system("wmic " + query + " /format:csv 2>nul")
+    result = replace(result, "\r", "")
+    result = replace(result, "\"", "")
+    lines = split(result, "\n")
+    if len(lines) < 2 {
+        return []
+    }
+    headers = split(trim(lines[0]), ",")
+    items = []
+    i = 1
+    while i < len(lines) {
+        line = trim(lines[i])
+        if line != "" {
+            parts = split(line, ",")
+            item = { }
+            j = 0
+            while j < len(headers) && j < len(parts) {
+                item[trim(headers[j])] = trim(parts[j])
+                j = j + 1
+            }
+            push(items, item)
+        }
+        i = i + 1
+    }
+    return items
+}
+
+func version() {
+    return "1.0.0"
+}
